@@ -163,6 +163,7 @@
     .msg-name{font-weight:600}
     .msg-time{font-size:12px;color:var(--muted)}
     .cart-table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--radius);overflow:hidden}
+    .table-scroll{overflow-x:auto}
     .cart-table th,.cart-table td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--line)}
     .cart-table th{font-size:13px;color:var(--muted);background:#FAF6EE}
     .qty{display:inline-flex;align-items:center;gap:10px}
@@ -188,7 +189,7 @@
     .bar{width:60%;max-width:34px;background:linear-gradient(180deg,#7BAE86,#3E6B54);border-radius:8px 8px 0 0;min-height:4px}
     .bar-val{font-size:12px;font-weight:700;color:var(--green-d)}
     .bar-label{font-size:12px;color:var(--muted)}
-    .status-pill{display:inline-block;padding:3px 12px;border-radius:14px;font-size:12px}
+    .status-pill{display:inline-block;padding:3px 12px;border-radius:14px;font-size:12px;white-space:nowrap}
     .pill-pending{background:#FBEAD8;color:#B96A1E}
     .pill-making{background:#DCE9F5;color:#2C5E8C}
     .pill-deliver{background:#DCEFE2;color:#2C7A4B}
@@ -247,6 +248,7 @@
         <a href="#/menu" data-route="menu">菜单</a>
         <a href="#/about" data-route="about">关于我们</a>
         <a href="#/contact" data-route="contact">留言反馈</a>
+        <a href="#/orders" data-route="orders">我的订单</a>
         <a href="#/cart" data-route="cart">购物车<span class="cart-badge" id="cartBadge">0</span></a>
         <a href="#/stats" data-route="stats">统计面板</a>
         <a href="#/admin" data-route="admin">后台管理</a>
@@ -295,10 +297,20 @@
       return {
         visitor:null, visitors:[], views, favs,
         cart:[], orders:[], messages:[],
-        ads:{friend:0}
+        ads:{friend:0}, usedFirstOrder:false, orderPhone:""
       };
     }
-    let state = load() || defaultState();
+    /* 兼容旧存档：缺什么字段补什么，避免数组/对象取不到直接报错 */
+    function normalize(s){
+      const d = defaultState();
+      const out = Object.assign({}, d, s || {});
+      ["cart","orders","messages","visitors"].forEach(k=>{ if(!Array.isArray(out[k])) out[k] = []; });
+      out.views = Object.assign({}, d.views, out.views || {});
+      out.favs = Object.assign({}, d.favs, out.favs || {});
+      out.ads = Object.assign({friend:0}, out.ads || {});
+      return out;
+    }
+    let state = normalize(load());
     save(state);
 
     /* ===== 工具 ===== */
@@ -310,6 +322,8 @@
     }
     function productById(id){ return PRODUCTS.find(p=>p.id===Number(id)); }
     function cartCount(){ return state.cart.reduce((s,c)=>s+c.qty,0); }
+    const PLACEHOLDER = "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="170"><rect width="100%" height="100%" fill="#E7EFE9"/><text x="50%" y="50%" fill="#3E6B54" font-size="18" text-anchor="middle" dominant-baseline="middle">暖屿茶饮</text></svg>');
+    function imgAttr(src, alt){ return `src="${src}" alt="${alt}" onerror="this.onerror=null;this.src=PLACEHOLDER"`; }
 
     /* ===== 路由 ===== */
     function parseHash(){
@@ -319,19 +333,27 @@
       if(qs) qs.split("&").forEach(kv=>{ const [k,v]=kv.split("="); params[k]=v; });
       return {path:path||"home", params};
     }
-    function go(route){ location.hash = "#/" + route; }
+    function go(route){
+      const target = "#/" + route;
+      if(location.hash === target){ render(); }
+      else{ location.hash = target; }
+    }
 
     let activeCat = "全部";
     let keyword = "";
+    let orderPhone = "";
+    let lastViewedId = null;
 
     function render(){
       const {path, params} = parseHash();
       const view = $("#view");
+      $("#nav").classList.remove("open");
       renderNav();
       if(path === "menu") renderMenu(view);
       else if(path === "detail") renderDetail(view, params);
       else if(path === "about") renderAbout(view);
       else if(path === "contact") renderContact(view);
+      else if(path === "orders") renderOrders(view);
       else if(path === "cart") renderCart(view);
       else if(path === "stats") renderStats(view);
       else if(path === "admin") renderAdmin(view);
@@ -357,7 +379,7 @@
       const maxSold = Math.max(...PRODUCTS.map(p=>p.sold));
       view.innerHTML = `
         <section class="hero">
-          <img class="hero-img" src="https://aka.doubaocdn.com/s/CVZnUPlDwl" alt="暖屿茶饮主视觉">
+          <img class="hero-img" ${imgAttr("https://aka.doubaocdn.com/s/CVZnUPlDwl", "暖屿茶饮主视觉")}>
           <div class="hero-mask"></div>
           <div class="hero-body">
             <span class="hero-eyebrow">综合创新实践 · 校园茶饮品牌</span>
@@ -394,7 +416,7 @@
             <div class="feature-card">
               <div class="feature-icon"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></div>
               <h3>访客与点击统计</h3>
-              <p>记录访客昵称与访问时间，统计各商品浏览、收藏次数与热门排行。</p>
+              <p>打开站点自动记录访客昵称、IP 与访问时间，统计各商品浏览、收藏次数与热门排行。</p>
             </div>
           </div>
         </section>
@@ -404,7 +426,7 @@
           <h2 class="section-title">今天想喝点什么？</h2>
           <div class="cat-grid">
             ${cats.map(c=>`
-              <a class="cat-card" href="#/menu" onclick="setCat('${c.name}')">
+              <a class="cat-card" href="#/menu" onclick="setCatFromHome('${c.name}')">
                 <h3>${c.name}</h3>
                 <p>${c.desc}</p>
                 <p class="muted">共 ${c.count} 款</p>
@@ -443,29 +465,41 @@
     }
 
     /* ===== 视图：菜单 ===== */
-    function renderMenu(view){
-      const cats = ["全部", ...new Set(PRODUCTS.map(p=>p.cat))];
+    function menuList(){
       const kw = keyword.trim();
-      const list = PRODUCTS.filter(p=>{
+      return PRODUCTS.filter(p=>{
         const catOk = activeCat==="全部" || p.cat===activeCat;
-        const kwOk = !kw || p.name.includes(kw) || p.ingredients.some(i=>i.includes(kw));
+        const kwOk = !kw || p.name.includes(kw) || p.cat.includes(kw) || p.ingredients.some(i=>i.includes(kw));
         return catOk && kwOk;
       });
+    }
+    function renderMenu(view){
+      const cats = ["全部", ...new Set(PRODUCTS.map(p=>p.cat))];
       view.innerHTML = `
         <h2 class="section-title">今日菜单</h2>
         <p class="section-sub">共 ${PRODUCTS.length} 款现做现调的饮品与小食，每一款都标注热量与配料。</p>
         <div class="cat-bar">
-          ${cats.map(c=>`<button class="${c===activeCat?"active":""}" onclick="setCat('${c}')">${c}</button>`).join("")}
+          <div id="catBtns" style="display:contents;gap:10px;flex-wrap:wrap">
+            ${cats.map(c=>`<button data-cat="${c}" class="${c===activeCat?"active":""}" onclick="setCat('${c}')">${c}</button>`).join("")}
+          </div>
           <div class="search-box">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="searchInput" placeholder="搜索菜品，如：青柠、芋泥" value="${esc(kw)}">
+            <input id="searchInput" placeholder="搜索菜品，如：青柠、芋泥" value="${esc(keyword.trim())}">
           </div>
         </div>
-        ${list.length ? `<div class="product-grid">${list.map(p=>productCard(p)).join("")}</div>` : `<div class="card empty">没有匹配的菜品，换个关键词试试。</div>`}`;
-      const si = $("#searchInput");
-      si.addEventListener("input", e=>{ keyword = e.target.value; render(); });
+        <div id="menuGrid"></div>`;
+      renderMenuList();
+      $("#searchInput").addEventListener("input", e=>{ keyword = e.target.value; renderMenuList(); });
     }
-    function setCat(c){ activeCat = c; render(); }
+    function renderMenuList(){
+      const grid = $("#menuGrid");
+      if(!grid) return;
+      document.querySelectorAll("#catBtns button").forEach(b=>b.classList.toggle("active", b.dataset.cat===activeCat));
+      const list = menuList();
+      grid.innerHTML = list.length ? `<div class="product-grid">${list.map(p=>productCard(p)).join("")}</div>` : `<div class="card empty">没有匹配的菜品，换个关键词试试。</div>`;
+    }
+    function setCat(c){ activeCat = c; renderMenuList(); }
+    function setCatFromHome(c){ activeCat = c; go("menu"); }
 
     function productCard(p){
       const views = state.views[p.id] || 0;
@@ -473,7 +507,7 @@
       return `
         <div class="product-card">
           <div class="cover">
-            <img src="${p.img}" alt="${p.name}">
+            <img ${imgAttr(p.img, p.name)}>
             <span class="badge">${p.badge}</span>
             <span class="kcal">${p.kcal} kcal</span>
           </div>
@@ -496,21 +530,26 @@
     function renderDetail(view, params){
       const p = productById(params.id);
       if(!p){ view.innerHTML = `<div class="empty">未找到该商品</div>`; return; }
-      state.views[p.id] = (state.views[p.id]||0) + 1; save(state);
+      const pid = Number(params.id);
+      if(pid !== lastViewedId){
+        state.views[p.id] = (state.views[p.id]||0) + 1;
+        lastViewedId = pid;
+        save(state);
+      }
       const fav = state.favs[p.id];
       view.innerHTML = `
         <div class="detail">
-          <div class="detail-cover"><img src="${p.img}" alt="${p.name}"></div>
+          <div class="detail-cover"><img ${imgAttr(p.img, p.name)}></div>
           <div class="detail-info">
-            <h2>${p.name}</h2>
+            <h2>${esc(p.name)}</h2>
             <div class="detail-tags">
-              <span class="tag">${p.cat}</span>
-              <span class="tag">${p.badge}</span>
+              <span class="tag">${esc(p.cat)}</span>
+              <span class="tag">${esc(p.badge)}</span>
               <span class="tag">编号 NO.${String(p.id).padStart(3,"0")}</span>
             </div>
             <div class="detail-price">¥${p.price} <span class="price-old">¥${p.old}</span></div>
-            <p class="detail-desc">${p.desc}</p>
-            <div class="ingredients">${p.ingredients.map(i=>`<span class="tag">${i}</span>`).join("")}</div>
+            <p class="detail-desc">${esc(p.desc)}</p>
+            <div class="ingredients">${p.ingredients.map(i=>`<span class="tag">${esc(i)}</span>`).join("")}</div>
             <div class="detail-stats">
               <div><div class="num">${state.views[p.id]}</div><div class="lab">浏览次数</div></div>
               <div><div class="num">${p.kcal}</div><div class="lab">热量(kcal)</div></div>
@@ -531,15 +570,15 @@
         <h2 class="section-title">关于暖屿茶饮</h2>
         <p class="section-sub">虚拟品牌，仅用于综合创新实践课程设计。</p>
         <div class="about-grid">
-          <div class="about-img"><img src="https://aka.doubaocdn.com/s/9YLaRVLpzX" alt="暖屿茶饮品牌故事"></div>
+          <div class="about-img"><img ${imgAttr("https://aka.doubaocdn.com/s/9YLaRVLpzX", "暖屿茶饮品牌故事")}></div>
           <div class="card">
             <h3 class="serif" style="margin-bottom:10px">品牌故事</h3>
             <p class="muted">暖屿茶饮定位为本校师生的日常茶饮品牌，主张“好茶不贵、现做现饮”。品牌以茶园与鲜果为取材灵感，菜单围绕鲜果茶、奶茶、奶盖与配茶小食展开，希望在课间、自习与社交场景中为学生提供一份方便、清爽的选择。本站为课程模拟站点，未进行真实对外经营。</p>
             <ul class="check-list">
-              <li>蔬果每日清晨采购，当日售完不隔夜，酱汁全部店内调制</li>
-              <li>每款饮品标注热量与配料，减脂期也能吃得明明白白</li>
-              <li>热饮与冷拌搭配，照顾“中国胃”，冬天也有热乎的选择</li>
-              <li>支持到店自取，满 ¥30 校园内免配送，下课就能吃上</li>
+              <li>鲜果与茶叶每日采购，当日备料当日用完，糖浆全部店内现调</li>
+              <li>每款饮品标注热量与配料，减脂期也能选得明明白白</li>
+              <li>冷热饮均可制作，冬天也有热乎的选择</li>
+              <li>支持到店自取，满 ¥30 校园内免配送，下课就能取</li>
             </ul>
           </div>
         </div>
@@ -603,6 +642,13 @@
     }
 
     /* ===== 视图：购物车 ===== */
+    function cartBreakdown(){
+      const subtotal = state.cart.reduce((s,c)=>{ const p=productById(c.id); return s+(p?p.price*c.qty:0); },0);
+      const delivery = subtotal===0 ? 0 : (subtotal>=30 ? 0 : 3);
+      const firstDiscount = (!state.usedFirstOrder && subtotal>0) ? 5 : 0;
+      const total = Math.max(0, subtotal + delivery - firstDiscount);
+      return {subtotal, delivery, firstDiscount, total};
+    }
     function renderCart(view){
       if(!state.cart.length){
         view.innerHTML = `<h2 class="section-title">购物车</h2><div class="card empty">购物车还是空的，先去菜单选一杯吧。<div style="margin-top:14px"><button class="btn btn-primary" onclick="go('menu')">去菜单</button></div></div>`;
@@ -610,8 +656,9 @@
       }
       const rows = state.cart.map(c=>{
         const p = productById(c.id);
+        if(!p) return "";
         return `<tr>
-          <td><strong>${p.name}</strong><div class="muted" style="font-size:13px">${p.cat} · ¥${p.price}/杯</div></td>
+          <td><strong>${esc(p.name)}</strong><div class="muted" style="font-size:13px">${esc(p.cat)} · ¥${p.price}/杯</div></td>
           <td><span class="qty">
             <button onclick="changeQty(${p.id},-1)">−</button>
             <span>${c.qty}</span>
@@ -621,22 +668,79 @@
           <td><button class="btn btn-ghost" onclick="removeItem(${p.id})">移除</button></td>
         </tr>`;
       }).join("");
-      const total = state.cart.reduce((s,c)=>{ const p=productById(c.id); return s+p.price*c.qty; },0);
+      const bd = cartBreakdown();
       view.innerHTML = `
         <h2 class="section-title">购物车</h2>
-        <p class="section-sub">模拟下单流程，不涉及真实支付。</p>
+        <p class="section-sub">模拟下单流程，不涉及真实支付；满 ¥30 免配送费，新用户首单立减 ¥5。</p>
         <table class="cart-table">
           <thead><tr><th>商品</th><th>数量</th><th>小计</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
+        <div class="card" style="margin-top:18px">
+          <div class="check-list" style="margin:0">
+            <div>商品合计：¥${bd.subtotal.toFixed(2)}</div>
+            <div>配送费：¥${bd.delivery.toFixed(2)}${bd.delivery===0 ? "（已免配送费）" : "（满 ¥30 免配送费）"}</div>
+            <div>首单立减：-¥${bd.firstDiscount.toFixed(2)}</div>
+            <div class="cart-total" style="margin-top:6px">应付合计：¥${bd.total.toFixed(2)}</div>
+          </div>
+        </div>
         <div class="cart-summary">
-          <div class="cart-total">合计：¥${total.toFixed(2)}</div>
-          <div style="display:flex;gap:12px">
+          <div class="field" style="margin:0">
+            <label>下单手机号（用于在「我的订单」查询）</label>
+            <input id="cartPhone" maxlength="11" placeholder="请输入 11 位手机号" value="${esc(state.orderPhone||"")}">
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
             <button class="btn btn-outline" onclick="go('menu')">继续选购</button>
             <button class="btn btn-orange" onclick="submitOrder()">提交模拟订单</button>
           </div>
         </div>`;
     }
+
+    /* ===== 视图：我的订单 ===== */
+    function renderOrders(view){
+      const q = orderPhone.trim();
+      const list = q
+        ? state.orders.filter(o=>o.phone===q)
+        : state.orders.slice().reverse();
+      view.innerHTML = `
+        <h2 class="section-title">我的订单</h2>
+        <p class="section-sub">查看订单进度与历史订单；待接单状态可在后台管理中推进。</p>
+        <div class="card" style="margin-bottom:20px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+            <div class="field" style="margin:0;flex:1;min-width:220px">
+              <label>下单手机号查询</label>
+              <input id="orderPhoneInput" maxlength="11" placeholder="输入下单时填写的 11 位手机号" value="${esc(q)}">
+            </div>
+            <button class="btn btn-primary" onclick="queryOrders()">查询订单</button>
+            ${q ? `<button class="btn btn-outline" onclick="clearOrderQuery()">清空条件</button>` : ""}
+          </div>
+        </div>
+        ${list.length ? `<div class="msg-list">${list.map(o=>`
+          <div class="msg-item">
+            <div class="msg-top">
+              <span class="msg-name">${o.no}</span>
+              <span class="status-pill ${statusCls(o.status)}">${o.status||"已完成"}</span>
+            </div>
+            <p class="muted" style="font-size:14px;margin:6px 0">${esc(o.items)}</p>
+            <div class="msg-top">
+              <span class="muted" style="font-size:13px">${esc(o.customer||"同学")}${o.phone ? " · " + esc(o.phone) : ""}</span>
+              <span class="muted" style="font-size:13px">${o.time}</span>
+            </div>
+            <div class="cart-total" style="margin-top:8px">¥${Number(o.total).toFixed(2)}</div>
+          </div>`).join("")}</div>`
+        : `<div class="card empty">
+            ${q ? "没有查到该手机号对应的订单，核对一下号码是否填错。" : "还没有订单，挑一杯喜欢的茶饮下单吧。"}
+            <div style="margin-top:14px"><button class="btn btn-primary" onclick="go('menu')">去点餐</button></div>
+          </div>`}`;
+      const oi = $("#orderPhoneInput");
+      if(oi) oi.addEventListener("keydown", e=>{ if(e.key==="Enter") queryOrders(); });
+    }
+    function queryOrders(){
+      const v = $("#orderPhoneInput").value.trim();
+      orderPhone = v;
+      render();
+    }
+    function clearOrderQuery(){ orderPhone = ""; render(); }
 
     /* ===== 视图：统计面板 ===== */
     function renderStats(view){
@@ -674,7 +778,7 @@
         <div class="panel-cols" style="margin-top:20px">
           <div class="card">
             <h3 style="margin-bottom:14px">模拟订单</h3>
-            ${state.orders.length ? `<div class="msg-list">${state.orders.map(o=>`
+            ${state.orders.length ? `<div class="msg-list">${state.orders.slice().reverse().map(o=>`
               <div class="msg-item">
                 <div class="msg-top"><span class="msg-name">订单 ${o.no}</span><span class="msg-time">${o.time}</span></div>
                 <p class="muted">${o.items} · 合计 ¥${o.total.toFixed(2)}</p>
@@ -751,26 +855,29 @@
         </div>
         <div class="dash-cols" style="margin-top:20px">
           <div class="card">
-            <h3 style="margin-bottom:14px">最新订单</h3>
-            ${orders.length ? `<table class="cart-table">
-              <thead><tr><th>订单号</th><th>客户</th><th>菜品</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
+              <h3 style="margin:0">最新订单</h3>
+              <a href="#/orders" style="color:var(--green);font-size:14px">全部订单 →</a>
+            </div>
+            ${orders.length ? `<div class="table-scroll"><table class="cart-table">
+              <thead><tr><th style="min-width:86px">订单号</th><th style="min-width:78px">客户</th><th style="min-width:130px">菜品</th><th>金额</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
               <tbody>${orders.slice(0,5).map(o=>`
                 <tr>
-                  <td>${o.no}</td>
+                  <td style="white-space:nowrap">${o.no}</td>
                   <td>${esc(o.customer||"同学")}</td>
-                  <td style="max-width:220px">${esc(o.items)}</td>
+                  <td style="max-width:200px">${esc(o.items)}</td>
                   <td>¥${Number(o.total).toFixed(2)}</td>
                   <td><span class="status-pill ${statusCls(o.status)}">${o.status||"已完成"}</span></td>
                   <td style="font-size:13px">${o.time}</td>
-                </tr>`).join("")}</tbody>
-            </table>` : `<div class="empty">暂无订单，提交模拟订单后在此展示。</div>`}
+                  <td>${(o.status||"已完成")==="已完成" ? `<span class="muted" style="font-size:13px">—</span>` : `<button class="btn btn-outline" style="padding:6px 12px;font-size:13px" onclick="advanceOrder('${o.no}')">推进 →</button>`}</td>
+                </tr>`).join("")}</tbody></table></div>` : `<div class="empty">暂无订单，提交模拟订单后在此展示。</div>`}
           </div>
           <div class="card">
             <h3 style="margin-bottom:14px">热销菜品 TOP 4</h3>
             ${top4.map(p=>`
               <div class="top-row">
-                <img src="${p.img}" alt="${p.name}">
-                <div><div class="t-name">${p.name}</div><div class="t-sub">月售 ${p.sold} · ${p.cat}</div></div>
+                <img ${imgAttr(p.img, p.name)}>
+                <div><div class="t-name">${esc(p.name)}</div><div class="t-sub">模拟月售 ${p.sold} · ${esc(p.cat)}</div></div>
                 <div class="t-price">¥${p.price}</div>
               </div>`).join("")}
           </div>
@@ -787,14 +894,45 @@
         return "127.0.0.1（演示环境）";
       }
     }
+    function parseTime(s){
+      const [d,t] = String(s).split(" ");
+      if(!d||!t) return 0;
+      const [y,m,dd] = d.split("-").map(Number);
+      const [hh,mm] = t.split(":").map(Number);
+      return new Date(y, m-1, dd, hh||0, mm||0).getTime();
+    }
+    let visitorLogged = false;
+    /* 打开站点即自动记录一次访客：昵称（未填写记为匿名访客）、访问时间、IP；30 分钟内同一 IP 不重复记录 */
+    async function autoRecordVisitor(){
+      if(visitorLogged) return;
+      visitorLogged = true;
+      const now = new Date();
+      const ip = await getVisitorIp();
+      const isRealIp = ip && ip!=="未知" && !ip.includes("127.0.0.1");
+      const recent = isRealIp
+        ? state.visitors.find(v=>v.ip===ip && Date.now()-parseTime(v.time) < 30*60*1000)
+        : null;
+      if(recent){
+        if(state.visitor && recent.name==="匿名访客") recent.name = state.visitor;
+        save(state); render();
+        return;
+      }
+      state.visitors.push({name: state.visitor || "匿名访客", time: fmtTime(now), ip});
+      save(state); render();
+    }
     async function recordVisitor(){
       const name = prompt("请输入访客昵称（用于访问记录）：", state.visitor || "");
       if(name === null) return;
       const n = name.trim();
       if(!n){ alert("昵称不能为空"); return; }
-      const ip = await getVisitorIp();
       state.visitor = n;
-      state.visitors.push({name:n, time: fmtTime(new Date()), ip});
+      const last = state.visitors[state.visitors.length-1];
+      if(last && last.name==="匿名访客"){
+        last.name = n;
+      }else{
+        const ip = await getVisitorIp();
+        state.visitors.push({name:n, time: fmtTime(new Date()), ip});
+      }
       save(state); render();
     }
     function addToCart(id){
@@ -812,12 +950,30 @@
     }
     function removeItem(id){ state.cart = state.cart.filter(x=>x.id!==id); save(state); render(); }
     function toggleFav(id){ state.favs[id] = !state.favs[id]; save(state); render(); }
+    const ORDER_FLOW = ["待接单","制作中","配送中/待取餐","已完成"];
+    function advanceOrder(no){
+      const o = state.orders.find(x=>x.no===no);
+      if(!o) return;
+      const i = ORDER_FLOW.indexOf(o.status || "已完成");
+      if(i<0 || i===ORDER_FLOW.length-1) return;
+      o.status = ORDER_FLOW[i+1];
+      save(state); render();
+    }
     function submitOrder(){
       if(!state.cart.length) return;
-      const items = state.cart.map(c=>{ const p=productById(c.id); return `${p.name}×${c.qty}`; }).join("、");
-      const total = state.cart.reduce((s,c)=>{ const p=productById(c.id); return s+p.price*c.qty; },0);
+      const phone = ($("#cartPhone")?.value || "").trim();
+      if(!/^1\d{10}$/.test(phone)){ alert("请填写正确的 11 位手机号，用于在「我的订单」查询订单"); return; }
+      const items = state.cart.map(c=>{ const p=productById(c.id); return p ? `${p.name}×${c.qty}` : ""; }).filter(Boolean).join("、");
+      const bd = cartBreakdown();
       const no = "NO" + String(state.orders.length+1).padStart(4,"0");
-      state.orders.push({no, time: fmtTime(new Date()), items, total, customer: state.visitor||"同学", status:"待接单"});
+      state.orders.push({
+        no, time: fmtTime(new Date()), items,
+        subtotal: bd.subtotal, delivery: bd.delivery, discount: bd.firstDiscount,
+        total: bd.total, phone,
+        customer: state.visitor||"同学", status:"待接单"
+      });
+      if(bd.firstDiscount > 0) state.usedFirstOrder = true;
+      state.orderPhone = phone;
       state.cart = [];
       save(state); render();
       alert("模拟订单已提交：" + no);
@@ -833,8 +989,10 @@
 
     /* ===== 启动 ===== */
     $("#menuBtn").addEventListener("click", ()=>$("#nav").classList.toggle("open"));
+    document.querySelectorAll(".nav a").forEach(a=>a.addEventListener("click", ()=>$("#nav").classList.remove("open")));
     window.addEventListener("hashchange", render);
     render();
+    autoRecordVisitor();
   </script>
 </body>
 </html>
