@@ -180,6 +180,26 @@
     .panel-cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px}
     .empty{padding:36px;text-align:center;color:var(--muted)}
 
+    /* ===== 后台管理数据概览 ===== */
+    .dash-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
+    .dash-cols{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+    .bars{display:flex;gap:14px;align-items:flex-end;height:180px;padding-top:10px}
+    .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end}
+    .bar{width:60%;max-width:34px;background:linear-gradient(180deg,#7BAE86,#3E6B54);border-radius:8px 8px 0 0;min-height:4px}
+    .bar-val{font-size:12px;font-weight:700;color:var(--green-d)}
+    .bar-label{font-size:12px;color:var(--muted)}
+    .status-pill{display:inline-block;padding:3px 12px;border-radius:14px;font-size:12px}
+    .pill-pending{background:#FBEAD8;color:#B96A1E}
+    .pill-making{background:#DCE9F5;color:#2C5E8C}
+    .pill-deliver{background:#DCEFE2;color:#2C7A4B}
+    .pill-done{background:#ECE3D2;color:var(--green-d)}
+    .top-row{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+    .top-row:last-child{border-bottom:none}
+    .top-row img{width:52px;height:52px;border-radius:10px;object-fit:cover}
+    .top-row .t-name{font-weight:600}
+    .top-row .t-sub{font-size:12px;color:var(--muted)}
+    .top-row .t-price{margin-left:auto;font-weight:700;color:var(--orange)}
+
     footer{border-top:1px solid var(--line);padding:20px 24px;text-align:center;font-size:13px;color:var(--muted)}
 
     /* ===== 响应式 ===== */
@@ -188,6 +208,8 @@
       .nav.open{transform:translateX(0)}
       .hamburger{display:flex}
       .feature-grid,.about-grid,.panel-cols,.cat-grid{grid-template-columns:1fr 1fr}
+      .dash-grid{grid-template-columns:repeat(2,1fr)}
+      .dash-cols{grid-template-columns:1fr}
       .detail{grid-template-columns:1fr}
       .stats-grid{grid-template-columns:repeat(2,1fr)}
       .hero-body{padding:36px 24px}
@@ -227,6 +249,7 @@
         <a href="#/contact" data-route="contact">留言反馈</a>
         <a href="#/cart" data-route="cart">购物车<span class="cart-badge" id="cartBadge">0</span></a>
         <a href="#/stats" data-route="stats">统计面板</a>
+        <a href="#/admin" data-route="admin">后台管理</a>
       </nav>
       <button class="hamburger" id="menuBtn" aria-label="菜单">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -311,6 +334,7 @@
       else if(path === "contact") renderContact(view);
       else if(path === "cart") renderCart(view);
       else if(path === "stats") renderStats(view);
+      else if(path === "admin") renderAdmin(view);
       else renderHome(view);
       window.scrollTo(0,0);
     }
@@ -663,6 +687,96 @@
         </div>`;
     }
 
+    /* ===== 视图：后台管理数据概览 ===== */
+    function statusCls(s){
+      return s==="待接单"?"pill-pending":s==="制作中"?"pill-making":s==="配送中/待取餐"?"pill-deliver":"pill-done";
+    }
+    function renderAdmin(view){
+      const orders = state.orders.slice().reverse();
+      const totalOrders = state.orders.length;
+      const revenue = state.orders.reduce((s,o)=>s+Number(o.total||0),0);
+      const pending = state.orders.filter(o=>(o.status||"已完成")==="待接单").length;
+      const onSale = PRODUCTS.length;
+
+      const days = [];
+      for(let i=6;i>=0;i--){
+        const d = new Date(); d.setDate(d.getDate()-i);
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+        const label = `${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+        days.push({key, label, count:state.orders.filter(o=>o.time.startsWith(key)).length});
+      }
+      const maxCount = Math.max(1, ...days.map(d=>d.count));
+      const statuses = [
+        {key:"待接单", cls:"pill-pending"},
+        {key:"制作中", cls:"pill-making"},
+        {key:"配送中/待取餐", cls:"pill-deliver"},
+        {key:"已完成", cls:"pill-done"}
+      ];
+      const countStatus = k=>state.orders.filter(o=>(o.status||"已完成")===k).length;
+      const top4 = PRODUCTS.slice().sort((a,b)=>b.sold-a.sold).slice(0,4);
+
+      view.innerHTML = `
+        <h2 class="section-title">后台管理 · 数据概览</h2>
+        <p class="section-sub">订单、营业额与热销菜品数据均来自浏览器本地模拟统计。</p>
+        <div class="dash-grid">
+          <div class="stat-card"><div class="num">${totalOrders} 单</div><div class="lab">累计订单</div></div>
+          <div class="stat-card"><div class="num">¥${revenue.toFixed(2)}</div><div class="lab">累计营业额</div></div>
+          <div class="stat-card"><div class="num">${pending} 单</div><div class="lab">待处理订单</div></div>
+          <div class="stat-card"><div class="num">${onSale} 款</div><div class="lab">在售菜品</div></div>
+        </div>
+        <div class="dash-cols">
+          <div class="card">
+            <h3 style="margin-bottom:6px">近 7 天订单趋势</h3>
+            <p class="muted" style="font-size:13px;margin-bottom:14px">柱高代表当日有效订单量</p>
+            <div class="bars">
+              ${days.map(d=>`
+                <div class="bar-col">
+                  <span class="bar-val">${d.count} 单</span>
+                  <div class="bar" style="height:${d.count/maxCount*120}px"></div>
+                  <span class="bar-label">${d.label}</span>
+                </div>`).join("")}
+            </div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:14px">订单状态分布</h3>
+            <div class="rank-bar">
+              ${statuses.map(s=>`
+                <div class="rank-row">
+                  <span>${s.key}</span>
+                  <div class="track"><i style="width:${totalOrders?countStatus(s.key)/totalOrders*100:0}%"></i></div>
+                  <span>${countStatus(s.key)} 单</span>
+                </div>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="dash-cols" style="margin-top:20px">
+          <div class="card">
+            <h3 style="margin-bottom:14px">最新订单</h3>
+            ${orders.length ? `<table class="cart-table">
+              <thead><tr><th>订单号</th><th>客户</th><th>菜品</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody>${orders.slice(0,5).map(o=>`
+                <tr>
+                  <td>${o.no}</td>
+                  <td>${esc(o.customer||"同学")}</td>
+                  <td style="max-width:220px">${esc(o.items)}</td>
+                  <td>¥${Number(o.total).toFixed(2)}</td>
+                  <td><span class="status-pill ${statusCls(o.status)}">${o.status||"已完成"}</span></td>
+                  <td style="font-size:13px">${o.time}</td>
+                </tr>`).join("")}</tbody>
+            </table>` : `<div class="empty">暂无订单，提交模拟订单后在此展示。</div>`}
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:14px">热销菜品 TOP 4</h3>
+            ${top4.map(p=>`
+              <div class="top-row">
+                <img src="${p.img}" alt="${p.name}">
+                <div><div class="t-name">${p.name}</div><div class="t-sub">月售 ${p.sold} · ${p.cat}</div></div>
+                <div class="t-price">¥${p.price}</div>
+              </div>`).join("")}
+          </div>
+        </div>`;
+    }
+
     /* ===== 交互动作 ===== */
     async function getVisitorIp(){
       try{
@@ -703,7 +817,7 @@
       const items = state.cart.map(c=>{ const p=productById(c.id); return `${p.name}×${c.qty}`; }).join("、");
       const total = state.cart.reduce((s,c)=>{ const p=productById(c.id); return s+p.price*c.qty; },0);
       const no = "NO" + String(state.orders.length+1).padStart(4,"0");
-      state.orders.push({no, time: fmtTime(new Date()), items, total});
+      state.orders.push({no, time: fmtTime(new Date()), items, total, customer: state.visitor||"同学", status:"待接单"});
       state.cart = [];
       save(state); render();
       alert("模拟订单已提交：" + no);
